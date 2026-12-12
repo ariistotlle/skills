@@ -1,0 +1,423 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>fly-camera</title>
+<link rel="icon" href="data:,">
+<style>
+  @font-face { font-family: "Oswald"; font-weight: 500; src: url(fonts/oswald-latin-500-normal.woff2) format("woff2"); }
+  @font-face { font-family: "Oswald"; font-weight: 700; src: url(fonts/oswald-latin-700-normal.woff2) format("woff2"); }
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  canvas { display: block; }
+  #caption { position: fixed; left: 0; right: 0; bottom: 17%; text-align: center; color: #fff;
+    font: 600 clamp(18px, 4.6vw, 54px)/1.15 system-ui, -apple-system, "Segoe UI", sans-serif;
+    text-shadow: 0 2px 12px rgba(0,0,0,.65); padding: 0 6%; pointer-events: none; }
+  #fade { position: fixed; inset: 0; background: #000; opacity: 0; pointer-events: none; }
+  #err { position: fixed; top: 0; left: 0; color: #f66; font: 14px monospace; white-space: pre-wrap; padding: 8px; }
+</style>
+</head>
+<body>
+<div id="caption"></div>
+<div id="fade"></div>
+<div id="err"></div>
+<script type="module">
+import * as T from "./three-kit.min.js";
+import CFG from "./config.js";
+
+window.onerror = (m) => { document.getElementById("err").textContent = m; };
+const q = new URLSearchParams(location.search);
+await Promise.all([document.fonts.load('700 100px "Oswald"'), document.fonts.load('500 100px "Oswald"')]);
+
+const LIGHTS = { warm: "#ffb35c", cyan: "#7fe8ff", red: "#ff3b2f", white: "#fff4e0" };
+const PX = 320;                       // canvas pixels per world unit of plate height
+const HOLD = CFG.hold ?? 1.5, TRAVEL = CFG.travel ?? 0.8, FADE = CFG.fadeOut ?? 0.6;
+
+// ---------- renderer ----------
+const renderer = new T.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = T.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+document.body.prepend(renderer.domElement);
+
+const scene = new T.Scene();
+scene.background = new T.Color(CFG.background);
+scene.fog = new T.Fog(CFG.background, 18, 60);
+const pmrem = new T.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new T.RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.18;
+
+const camera = new T.PerspectiveCamera(32, innerWidth / innerHeight, 0.1, 200);
+const MAXANISO = renderer.capabilities.getMaxAnisotropy();
+const AA = Math.max(0, Math.min(CFG.antialias ?? 8, renderer.capabilities.maxSamples));   // MSAA samples through bloom
+const composer = new T.EffectComposer(renderer,
+  new T.WebGLRenderTarget(innerWidth, innerHeight, { type: T.HalfFloatType, samples: AA }));
+composer.setSize(innerWidth, innerHeight);
+composer.addPass(new T.RenderPass(scene, camera));
+const bloom = new T.UnrealBloomPass(new T.Vector2(innerWidth, innerHeight), 0.5, 0.35, 0.82);
+composer.addPass(bloom);
+composer.addPass(new T.OutputPass());
+
+addEventListener("resize", () => {
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight);
+});
+
+// ---------- deterministic random ----------
+let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+
+// ---------- textures (all procedural; CFG.texture scales them, 0 = clean) ----------
+const TEX = CFG.texture ?? 1;
+const mkCanvas = (w, h) => { const c = document.createElement("canvas"); c.width = w; c.height = h; return [c, c.getContext("2d")]; };
+function toTex(c, srgb, rx = 1, ry = 1) {
+  const t = new T.CanvasTexture(c); if (srgb) t.colorSpace = T.SRGBColorSpace;
+  t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(rx, ry); t.anisotropy = MAXANISO; return t;
+}
+function addGrain(g, w, h, amt) {                 // per-pixel noise
+  if (amt <= 0) return;
+  const d = g.getImageData(0, 0, w, h), a = d.data;
+  for (let i = 0; i < a.length; i += 4) { const n = (rnd() - 0.5) * amt; a[i] += n; a[i + 1] += n; a[i + 2] += n; }
+  g.putImageData(d, 0, 0);
+}
+// roughness map (green channel): mid-grey base, smudges and fine scratches
+function scratchRough(size, base) {
+  const [c, g] = mkCanvas(size, size);
+  g.fillStyle = `rgb(${base},${base},${base})`; g.fillRect(0, 0, size, size);
+  for (let i = 0; i < 26 * TEX; i++) {
+    const x = rnd() * size, y = rnd() * size, r = size * (0.05 + rnd() * 0.18);
+    const v = rnd() < 0.5 ? 255 : 0, gr = g.createRadialGradient(x, y, 0, x, y, r);
+    gr.addColorStop(0, `rgba(${v},${v},${v},${0.10 * TEX})`); gr.addColorStop(1, "rgba(0,0,0,0)");
+    g.fillStyle = gr; g.fillRect(x - r, y - r, 2 * r, 2 * r);
+  }
+  g.lineCap = "round";
+  for (let i = 0; i < 260 * TEX; i++) {
+    const x = rnd() * size, y = rnd() * size, a = rnd() * Math.PI, l = size * (0.01 + rnd() * 0.12);
+    const v = rnd() < 0.7 ? 40 : 230;
+    g.strokeStyle = `rgba(${v},${v},${v},${0.18 + rnd() * 0.3})`; g.lineWidth = 0.6 + rnd() * 0.8;
+    g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke();
+  }
+  addGrain(g, size, size, 18 * TEX);
+  return c;
+}
+function grainBump(size, amt) {
+  const [c, g] = mkCanvas(size, size); g.fillStyle = "#808080"; g.fillRect(0, 0, size, size);
+  addGrain(g, size, size, amt); return c;
+}
+// perforated speaker-grille plate for the recessed bays (colour + bump)
+function perforated(size, step) {
+  const [c, g] = mkCanvas(size, size), [b, gb] = mkCanvas(size, size);
+  g.fillStyle = "#101317"; g.fillRect(0, 0, size, size); gb.fillStyle = "#fff"; gb.fillRect(0, 0, size, size);
+  for (let y = step / 2, row = 0; y < size; y += step * 0.866, row++)
+    for (let x = (row % 2 ? step : step / 2); x < size; x += step) {
+      g.fillStyle = "#040506"; g.beginPath(); g.arc(x, y, step * 0.28, 0, 7); g.fill();
+      gb.fillStyle = "#000"; gb.beginPath(); gb.arc(x, y, step * 0.28, 0, 7); gb.fill();
+    }
+  addGrain(g, size, size, 10 * TEX);
+  return [c, b];
+}
+function brushed(w, h, base) {
+  const c = document.createElement("canvas"); c.width = w; c.height = h;
+  const g = c.getContext("2d"); g.fillStyle = base; g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 1400; i++) {
+    g.fillStyle = `rgba(255,255,255,${rnd() * 0.035})`;
+    g.fillRect(0, rnd() * h, w, rnd() * 1.5);
+  }
+  addGrain(g, w, h, 10 * TEX);
+  return toTex(c, true);
+}
+function measure(word, weight, size) {
+  const g = document.createElement("canvas").getContext("2d");
+  g.font = `${weight} ${size}px "Oswald"`; g.letterSpacing = `${size * 0.04}px`;
+  return g.measureText(word).width;
+}
+// face = plate colour + inset line + ink text; glow = text only, used as emissive map
+function plateFace(word, wpx, hpx, weight, size, glowColor) {
+  const mk = () => { const c = document.createElement("canvas"); c.width = wpx; c.height = hpx; return c; };
+  const face = mk(), glow = mk();
+  for (const [c, isGlow] of [[face, false], [glow, true]]) {
+    const g = c.getContext("2d");
+    g.fillStyle = isGlow ? "#000" : CFG.plate; g.fillRect(0, 0, wpx, hpx);
+    if (!isGlow) {
+      const grd = g.createLinearGradient(0, 0, 0, hpx);
+      grd.addColorStop(0, "rgba(255,255,255,0.07)"); grd.addColorStop(1, "rgba(0,0,0,0.25)");
+      g.fillStyle = grd; g.fillRect(0, 0, wpx, hpx);
+      g.strokeStyle = "rgba(255,255,255,0.10)"; g.lineWidth = hpx * 0.02;
+      g.strokeRect(hpx * 0.07, hpx * 0.07, wpx - hpx * 0.14, hpx - hpx * 0.14);
+      for (let i = 0; i < 120 * TEX; i++) {          // edge wear: light chips near the border
+        const e = rnd() < 0.5, x = e ? rnd() * wpx : (rnd() < 0.5 ? rnd() * hpx * 0.08 : wpx - rnd() * hpx * 0.08);
+        const y = e ? (rnd() < 0.5 ? rnd() * hpx * 0.08 : hpx - rnd() * hpx * 0.08) : rnd() * hpx;
+        g.fillStyle = `rgba(200,205,212,${0.05 + rnd() * 0.12})`; g.fillRect(x, y, 1 + rnd() * 3, 1 + rnd() * 2);
+      }
+    }
+    g.font = `${weight} ${size}px "Oswald"`; g.letterSpacing = `${size * 0.04}px`;
+    g.textAlign = "center"; g.textBaseline = "middle";
+    g.fillStyle = isGlow ? glowColor : CFG.ink;
+    g.fillText(word, wpx / 2, hpx * 0.53);
+    if (!isGlow) addGrain(g, wpx, hpx, 14 * TEX);      // paint grain, also roughens the ink edge
+  }
+  const tx = (c) => { const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = MAXANISO; return t; };
+  return { map: tx(face), emissiveMap: tx(glow) };
+}
+
+// ---------- materials ----------
+const roughPanel = toTex(scratchRough(1024, 110), false);
+const bumpFine = toTex(grainBump(512, 70 * TEX), false);
+const metal = new T.MeshStandardMaterial({ map: brushed(1024, 1024, CFG.panel), metalness: 0.75, roughness: 1,
+  roughnessMap: roughPanel, bumpMap: bumpFine, bumpScale: 0.6 * TEX });
+const roughSide = toTex(scratchRough(512, 80), false);
+const plateSide = new T.MeshStandardMaterial({ map: brushed(512, 512, "#2b3038"), metalness: 0.85, roughness: 1,
+  roughnessMap: roughSide, bumpMap: bumpFine, bumpScale: 0.3 * TEX });
+const [perfC, perfB] = perforated(512, 22);
+const perfMap = toTex(perfC, true), perfBump = toTex(perfB, false);
+const recess = new T.MeshStandardMaterial({ color: "#ffffff", map: perfMap, metalness: 0.6, roughness: 0.65,
+  bumpMap: perfBump, bumpScale: 2 * TEX });
+const seamMat = new T.MeshStandardMaterial({ color: "#0c0e11", metalness: 0.6, roughness: 0.6 });
+const screwMat = new T.MeshStandardMaterial({ color: "#8a8f96", metalness: 1, roughness: 1,
+  roughnessMap: roughSide, bumpMap: bumpFine, bumpScale: 0.2 * TEX });
+const faceBump = bumpFine.clone(); faceBump.repeat.set(3, 1);
+
+// ---------- build beats ----------
+const beats = [];
+let cursorY = 0;
+CFG.beats.forEach((b, i) => {
+  const hero = b.style === "hero";
+  const H = hero ? 3.2 : 1;                     // plate height (world units)
+  const weight = hero ? 700 : 500, size = PX * (hero ? 0.78 : 0.62);
+  const glowColor = LIGHTS[b.light] || LIGHTS.white;
+  const gap = 0.16;
+  const plates = b.words.map((w) => {
+    const wpx = Math.max(PX * 0.9, Math.ceil(measure(w, weight, size) + PX * 0.55));
+    return { word: w, W: (wpx / PX) * H / (hero ? 1 : 1), wpx };
+  });
+  // wrap words onto lines that fit the frame (portrait frames get narrow lines)
+  const panMode = b.pan ?? "auto";
+  const maxLine = panMode === "read" ? Infinity : innerWidth < innerHeight ? 5.4 : 12;
+  const lines = [[]]; let lw = 0;
+  for (const p of plates) {
+    const add = (lines.at(-1).length ? gap : 0) + p.W;
+    if (lines.at(-1).length && lw + add > maxLine) { lines.push([]); lw = 0; }
+    lw += (lines.at(-1).length ? gap : 0) + p.W; lines.at(-1).push(p);
+  }
+  const lineW = (l) => l.reduce((s, p) => s + p.W, 0) + gap * (l.length - 1);
+  const rowW = Math.max(...lines.map(lineW));
+  const lineGap = 0.22, blockH = lines.length * H + (lines.length - 1) * lineGap;
+  const group = new T.Group();
+  // zig-zag the beats across a tall panel so every flight changes direction
+  const x = (i % 2 ? 1 : -1) * (3 + rnd() * 4) * (i === 0 ? 0 : 1);
+  const y = cursorY; cursorY -= (hero ? 7.5 : 5.5) + rnd() * 2;
+  group.position.set(x, y, 0);
+  group.rotation.z = (rnd() - 0.5) * 0.06;
+  scene.add(group);
+
+  // recessed bay behind the words
+  const bayW = rowW + 0.9, bayH = blockH + 0.9 + (b.tag ? 1.6 : 0);
+  const bay = new T.Mesh(new T.RoundedBoxGeometry(bayW, bayH, 0.1, 6, 0.045), recess.clone());
+  bay.material.map = perfMap.clone(); bay.material.map.repeat.set(bayW / 2.2, bayH / 2.2);
+  bay.material.bumpMap = perfBump.clone(); bay.material.bumpMap.repeat.copy(bay.material.map.repeat);
+  bay.position.set(0, b.tag ? -0.8 : 0, 0.02); group.add(bay);
+  const rim = new T.Mesh(new T.RoundedBoxGeometry(bayW + 0.18, bayH + 0.18, 0.06, 6, 0.028), plateSide);
+  rim.position.copy(bay.position); rim.position.z = 0; group.add(rim);
+  for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
+    const s = new T.Mesh(new T.SphereGeometry(0.08, 48, 16, 0, Math.PI * 2, 0, Math.PI / 2), screwMat);   // dome head
+    s.rotation.x = Math.PI / 2; s.scale.y = 0.45;
+    s.position.set(sx * (bayW / 2 + 0.25), bay.position.y + sy * (bayH / 2 + 0.25), 0.0);
+    const slot = new T.Mesh(new T.BoxGeometry(0.12, 0.018, 0.03), seamMat);
+    slot.position.copy(s.position); slot.position.z += 0.035; slot.rotation.z = rnd() * Math.PI;
+    group.add(s, slot);
+  }
+
+  const mats = [];
+  lines.forEach((line, li) => {
+  let px = -lineW(line) / 2;
+  const py = blockH / 2 - H / 2 - li * (H + lineGap);
+  for (const p of line) {
+    const tex = plateFace(p.word, p.wpx, PX, weight, size, glowColor);
+    const face = new T.MeshStandardMaterial({ map: tex.map, emissiveMap: tex.emissiveMap, emissive: "#ffffff",
+      emissiveIntensity: 0, metalness: 0.35, roughness: 0.5, bumpMap: faceBump, bumpScale: 0.25 * TEX });
+    const mesh = new T.Mesh(new T.RoundedBoxGeometry(p.W, H, 0.28, 8, H * 0.07),
+      [plateSide, plateSide, plateSide, plateSide, face, plateSide]);
+    mesh.position.set(px + p.W / 2, py, 0.2);
+    px += p.W + gap;
+    group.add(mesh); mats.push({ mat: face, mesh });
+  }
+  });
+
+  let tagMat = null;
+  if (b.tag) {
+    const tw = Math.ceil(measure(b.tag, 700, PX * 0.6) + PX * 0.5);
+    const tex = plateFace(b.tag, tw, PX, 700, PX * 0.6, LIGHTS.red);
+    tagMat = new T.MeshStandardMaterial({ map: tex.map, emissiveMap: tex.emissiveMap, emissive: "#ffffff",
+      emissiveIntensity: 0, metalness: 0.3, roughness: 0.45, bumpMap: faceBump, bumpScale: 0.25 * TEX });
+    const tagMesh = new T.Mesh(new T.RoundedBoxGeometry(tw / PX * 0.9, 0.9, 0.3, 8, 0.07),
+      [plateSide, plateSide, plateSide, plateSide, tagMat, plateSide]);
+    tagMesh.position.set(rowW * 0.18, -blockH / 2 - 1.0, 0.22); group.add(tagMesh);
+    // toggle switch beside the tag
+    const base = new T.Mesh(new T.CylinderGeometry(0.22, 0.24, 0.12, 64), screwMat);
+    base.rotation.x = Math.PI / 2; base.position.set(-rowW * 0.22, -blockH / 2 - 1.0, 0.1); group.add(base);
+    const lever = new T.Mesh(new T.CylinderGeometry(0.05, 0.07, 0.7, 40), screwMat);
+    const knob = new T.Mesh(new T.SphereGeometry(0.085, 40, 20), screwMat);
+    knob.position.set(-rowW * 0.22, -blockH / 2 - 0.85 + Math.cos(0.7) * 0.35, 0.42 + Math.sin(0.7) * 0.35); group.add(knob);
+    lever.position.set(-rowW * 0.22, -blockH / 2 - 0.85, 0.42); lever.rotation.x = 0.7; group.add(lever);
+  }
+
+  // a pool of light over the bay, brightened when the camera arrives
+  const spot = new T.SpotLight("#ffe7c4", 0, 30, 0.55, 0.6, 1.2);
+  spot.position.set(0, blockH + 3.5, 6); spot.target = bay; group.add(spot);
+  const glow = new T.PointLight(glowColor, 0, 6, 1.6); glow.position.set(0, 0, 1.4); group.add(glow);
+
+  // camera framing: fit the bay width into the horizontal field of view
+  const center = new T.Vector3(0, b.tag ? -0.5 : 0, 0.2);
+  const pan = panMode !== "auto" ? panMode : hero ? "push" : (i % 2 ? "left" : "right");
+  beats.push({ b, group, mats, tagMat, spot, glow, bayW, bayH, center, hero, pan, rowW, blockH,
+    hold: b.hold ?? (pan === "read" ? HOLD * 1.8 : HOLD),
+    side: new T.Vector3((rnd() - 0.5) * 0.5, -0.12 - rnd() * 0.15, 1).normalize() });
+});
+
+// panel behind everything, sized to the beats
+{
+  const box = new T.Box3(); beats.forEach((k) => box.expandByObject(k.group));
+  const size = box.getSize(new T.Vector3()), c = box.getCenter(new T.Vector3());
+  const panel = new T.Mesh(new T.PlaneGeometry(size.x + 40, size.y + 40), metal);
+  for (const m of [metal.map, metal.roughnessMap]) m.repeat.set((size.x + 40) / 8, (size.y + 40) / 8);
+  metal.bumpMap = bumpFine.clone(); metal.bumpMap.repeat.set((size.x + 40) / 3, (size.y + 40) / 3);
+  panel.position.set(c.x, c.y, -0.05); scene.add(panel);
+  // seams and rivets for scale cues
+  for (let i = 0; i < 40; i++) {
+    const seam = new T.Mesh(new T.BoxGeometry(size.x + 40, 0.04, 0.04), seamMat);
+    seam.position.set(c.x, c.y - size.y / 2 - 20 + i * 2.6 + rnd(), -0.02); scene.add(seam);
+  }
+  const amb = new T.HemisphereLight("#9fb4c8", "#0a0a0a", 0.35); scene.add(amb);
+}
+
+// ---------- timeline ----------
+const timeline = []; let t = 0.2;
+beats.forEach((k, i) => { timeline.push({ k, start: t, end: t + k.hold }); t += k.hold + (i < beats.length - 1 ? TRAVEL : 0); });
+const DURATION = t + FADE;
+window.__duration = DURATION;
+
+const ease = (x) => x < 0.5 ? 16 * x ** 5 : 1 - (-2 * x + 2) ** 5 / 2;   // quintic: slow-fast-slow whip
+const smooth = (x) => x * x * (3 - 2 * x);
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+
+// Pan modes (config beat.pan):
+//   left / right / up / down  truck the camera across the bay while it pushes in a little
+//   read                      frame tight on the words and pan along the row, first word to last
+//   push                      straight push-in (default for hero beats)
+//   none                      locked off
+const PAN = CFG.panAmount ?? 0.3;      // share of the bay crossed during a hold
+function shot(k, u) {          // camera position & target for beat k at hold progress u (0..1)
+  const hfov = 2 * Math.atan(Math.tan(T.MathUtils.degToRad(camera.fov / 2)) * camera.aspect);
+  const vfov = T.MathUtils.degToRad(camera.fov);
+  const e = smooth(u), off = new T.Vector3();
+  let dist;
+  if (k.pan === "read") {
+    const want = Math.min(k.rowW + 0.6, (CFG.readWidth ?? 4.2) * (k.hero ? 3.2 : 1));   // world units visible across
+    dist = Math.max((want / 2) / Math.tan(hfov / 2), ((k.blockH + 1.2) / 2) / Math.tan(vfov / 2), 3);
+    const visW = 2 * dist * Math.tan(hfov / 2) * 0.8;
+    const range = Math.max(0, k.rowW - visW);
+    off.x = T.MathUtils.lerp(-range / 2, range / 2, e);
+    off.y = (k.b.tag ? 0.5 : 0);                                       // keep the words centred, not the tag
+  } else {
+    const fitW = (k.bayW / 2) / Math.tan(hfov / 2) / 0.86;
+    const fitH = (k.bayH / 2) / Math.tan(vfov / 2) / 0.8;
+    const push = k.pan === "none" ? [1, 1] : k.pan === "push" ? [1.14, 0.94] : [1.06, 0.98];
+    dist = Math.max(fitW, fitH, 4) * T.MathUtils.lerp(push[0], push[1], e);
+    const d = (e - 0.5) * PAN;
+    if (k.pan === "left") off.x = -d * k.bayW; else if (k.pan === "right") off.x = d * k.bayW;
+    else if (k.pan === "up") off.y = d * k.bayH; else if (k.pan === "down") off.y = -d * k.bayH;
+  }
+  const target = k.group.localToWorld(k.center.clone().add(off));
+  const pos = target.clone().addScaledVector(k.side, dist);
+  if (k.pan !== "none") pos.y += Math.sin(u * Math.PI) * 0.12;     // a breath of handheld float
+  return { pos, target };
+}
+
+const fadeEl = document.getElementById("fade");
+document.getElementById("caption").textContent = CFG.caption || "";
+
+// ---------- handheld shake ----------
+// Smooth seeded noise, a pure function of time, so every render of the film shakes the same way.
+// (Random numbers per frame give jitter, not a hand.) Mostly rotation: a slow sway from the arms,
+// a fine tremor from the grip, a little drift and breathing in position.
+// CFG.shake: 0 = tripod, 0.5 = steady hands, 1 = handheld, 2 = restless. Preview a level with ?shake=N in the URL.
+const SHAKE = q.has("shake") ? parseFloat(q.get("shake")) : (CFG.shake ?? 1);
+const hash = (n) => { let x = Math.imul(n | 0, 374761393) + 668265263 | 0; x = Math.imul(x ^ (x >>> 13), 1274126177);
+  return ((x ^ (x >>> 16)) >>> 0) / 4294967295; };
+const vnoise = (x) => { const i = Math.floor(x), f = x - i, u = f * f * f * (f * (f * 6 - 15) + 10);   // quintic fade: no jerks
+  return (hash(i) + (hash(i + 1) - hash(i)) * u) * 2 - 1; };
+const sway = (x) => vnoise(x) * 0.6 + vnoise(x * 2.17 + 40) * 0.28 + vnoise(x * 4.9 + 80) * 0.12;
+function handheld(time, energy = 1) {      // energy > 1 while the camera is moving fast or has just stopped
+  const a = SHAKE * energy * Math.PI / 180;                                              // degrees -> radians
+  return {
+    pitch: (sway(time * 0.75 + 100) * 0.62 + vnoise(time * 8.3 + 500) * 0.05) * a,       // slow sway + fine tremor
+    yaw:   (sway(time * 0.65 + 200) * 0.75 + vnoise(time * 7.7 + 600) * 0.05) * a, 
+    roll:   sway(time * 0.50 + 300) * 0.45 * a,
+    x: sway(time * 0.45 + 400) * 0.006 * SHAKE,                                          // share of the distance to the subject
+    y: (sway(time * 0.40 + 700) * 0.006 + Math.sin(time * 1.5) * 0.0012) * SHAKE,        // drift + breathing
+  };
+}
+window.__handheld = handheld; window.__camera = camera;                                   // for checks from a headless browser
+
+function frame(time) {
+  // which segment are we in?
+  let pos, target, roll = 0, energy = 1;
+  const seg = timeline.findIndex((s, i) => time < (timeline[i + 1]?.start ?? Infinity));
+  const s = timeline[Math.max(0, seg)];
+  if (time <= s.end || seg === timeline.length - 1) {
+    ({ pos, target } = shot(s.k, clamp((time - s.start) / s.k.hold)));
+    const tl = time - s.start;                 // the hand kicks just after each landing, then settles
+    if (seg > 0 && tl > 0) energy += 1.0 * (tl / 0.12) * Math.exp(1 - tl / 0.12);
+  } else {                                     // flying to the next beat
+    const n = timeline[seg + 1];
+    const u = clamp((time - s.end) / (n.start - s.end)), e = ease(u);
+    const a = shot(s.k, 1), b = shot(n.k, 0);
+    pos = a.pos.clone().lerp(b.pos, e);
+    pos.z += Math.sin(Math.PI * u) * (a.pos.distanceTo(b.pos) * 0.18);        // arc out from the panel
+    target = a.target.clone().lerp(b.target, e);
+    roll = Math.sin(Math.PI * u) * 0.22 * Math.sign(b.pos.x - a.pos.x || 1);
+    energy += 0.8 * Math.sin(Math.PI * u);     // shakier mid-whip
+  }
+  camera.position.copy(pos); camera.up.set(Math.sin(roll), Math.cos(roll), 0); camera.lookAt(target);
+  if (SHAKE > 0) {
+    const h = handheld(time, energy), dist = pos.distanceTo(target);
+    camera.translateX(h.x * dist); camera.translateY(h.y * dist);
+    camera.rotateX(h.pitch); camera.rotateY(h.yaw); camera.rotateZ(h.roll);
+  }
+
+  // light each beat as the camera lands: words switch on left to right
+  for (const s2 of timeline) {
+    const k = s2.k, local = time - s2.start + 0.25;
+    k.mats.forEach(({ mat, mesh }, j) => {
+      // in "read" mode each word lights as the pan reaches it
+      const delay = k.pan === "read" ? (j / Math.max(1, k.mats.length - 1)) * k.hold * 0.7 : j * 0.09;
+      const on = clamp((local - delay) / 0.18);
+      const flick = on > 0 && on < 1 ? (Math.sin(local * 90 + j) > 0 ? 1 : 0.35) : 1;
+      mat.emissiveIntensity = (k.hero ? 1.6 : 1.15) * on * flick;
+      mesh.position.z = 0.2 - 0.06 * Math.sin(Math.PI * on);
+    });
+    if (k.tagMat) k.tagMat.emissiveIntensity = 1.3 * clamp((local - 0.35) / 0.15);
+    const near = clamp(1 - Math.abs(time - (s2.start + k.hold / 2)) / (k.hold / 2 + TRAVEL));
+    k.spot.intensity = 28 * smooth(near) + 4;
+    k.glow.intensity = (k.hero ? 4 : 2) * clamp(local / 0.4) * smooth(near);
+  }
+  fadeEl.style.opacity = clamp((time - (DURATION - FADE)) / FADE).toFixed(3);
+  composer.render();
+}
+
+// time source: ?t=SECONDS freezes a still; recorder calls __recordFrame(t); otherwise real time loops
+const still = q.has("t") ? parseFloat(q.get("t")) : null;
+window.__recordFrame = (sec) => { window.__manual = true; frame(Math.min(sec, DURATION)); };
+let t0 = null;
+function loop(now) {
+  if (!window.__manual) {
+    if (t0 === null) t0 = now;
+    frame(still ?? ((now - t0) / 1000) % DURATION);
+  }
+  window.__ready = true;
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

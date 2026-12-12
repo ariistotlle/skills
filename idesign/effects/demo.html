@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>idesign: ten named effects</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0d0d0c;color:#efece4;font:16px/1.5 system-ui,sans-serif}
+section{min-height:100vh;padding:56px 5vw;position:relative;border-top:1px solid #222}h2{font-size:14px;letter-spacing:.02em;color:#9a958a;margin:0 0 24px;font-weight:500}
+.ex-track{height:260vh;padding:0}.ex-stick{position:sticky;top:0;height:100vh;display:grid;place-items:center}
+.ex-part{position:absolute;width:260px;height:46px;border-radius:12px}.ex-label{position:absolute;font-size:13px;opacity:0;white-space:nowrap}
+.ba{position:relative;height:70vh;border-radius:16px;overflow:hidden;touch-action:none;cursor:ew-resize}.ba>canvas{position:absolute;inset:0;width:100%;height:100%}
+.ba-handle{position:absolute;top:0;bottom:0;width:2px;background:#fff;transform:translateX(-1px)}.ba-handle::after{content:"";position:absolute;top:50%;left:50%;width:40px;height:40px;margin:-20px;border-radius:50%;background:#fff}
+.media{width:100%;height:70vh;border-radius:16px;display:block;object-fit:cover}
+.venom{position:relative;height:70vh;background:#c9f24a;border-radius:16px;display:grid;place-items:center}.venom button{font:600 20px system-ui;color:#fff;border:0;padding:20px 36px;border-radius:999px;cursor:pointer;z-index:1}
+.spiral{position:relative;height:100vh;overflow:hidden}.spiral h3{position:absolute;inset:0;display:grid;place-items:center;margin:0;font-size:clamp(28px,4vw,56px);z-index:60;pointer-events:none}.spiral canvas{position:absolute;left:0;top:0;width:150px;height:110px;border-radius:10px}
+pre.ascii{margin:0;font:10px/10px ui-monospace,monospace;color:#efece4;overflow:hidden}
+canvas.full{width:100%;height:70vh;display:block;border-radius:16px;background:#050505}
+</style></head><body>
+<section class="ex-track" id="ex"><div class="ex-stick"><h2 style="position:absolute;top:56px;left:5vw">1. Exploded view (scroll)</h2><div id="exp" style="position:relative;width:260px;height:160px"></div></div></section>
+<section><h2>2. Before / after hero (drag)</h2><div class="ba" id="ba"><canvas class="ba-before"></canvas><canvas class="ba-after"></canvas><div class="ba-handle"></div></div></section>
+<section><h2>3. Liquid distortion (move over the photo)</h2><div style="overflow:hidden;border-radius:16px"><img id="liq" class="media" alt="" style="transform:scale(1.06);border-radius:0"></div></section>
+<section><h2>4. Venom button (move near the button)</h2><div class="venom" id="ven"><button>Get tickets</button></div></section>
+<section class="spiral" id="sp"><h2 style="position:absolute;top:56px;left:5vw">5. Spiral gallery</h2><h3>Not a grid.</h3></section>
+<section><h2>6. Particle portrait (move over it)</h2><canvas id="pp" class="full"></canvas></section>
+<section><h2>7. Image accordion (hover a strip)</h2><div class="acc" id="acc"></div></section>
+<section><h2>8. ASCII animation</h2><pre class="ascii" id="asc"></pre></section>
+<section><h2>9. 3D parallax from a depth map (move the pointer)</h2><canvas id="dp" class="full"></canvas></section>
+<section><h2>10. Dither explosion (click)</h2><canvas id="dx" class="full"></canvas></section>
+<script type="module">
+import * as fx from './fx.js';
+const C=(w,h,f)=>{const c=document.createElement('canvas');c.width=w;c.height=h;f(c.getContext('2d'),w,h);return c;};
+// stand-in pictures drawn in code, so the demo needs no files: a landscape, a portrait, a depth map, a line drawing
+const land=C(1200,800,(g,w,h)=>{const s=g.createLinearGradient(0,0,0,h);s.addColorStop(0,'#2c3e6b');s.addColorStop(.55,'#e8a06a');s.addColorStop(1,'#3a2f2a');g.fillStyle=s;g.fillRect(0,0,w,h);
+  g.fillStyle='#fff3d6';g.beginPath();g.arc(w*.7,h*.42,60,0,7);g.fill();g.fillStyle='#1d2433';g.beginPath();g.moveTo(0,h*.75);[[.15,.45],[.3,.62],[.48,.3],[.66,.6],[.82,.48],[1,.7]].forEach(([x,y])=>g.lineTo(w*x,h*y));g.lineTo(w,h);g.lineTo(0,h);g.fill();});
+const face=C(600,700,(g,w,h)=>{g.fillStyle='#000';g.fillRect(0,0,w,h);const r=g.createRadialGradient(w*.5,h*.4,10,w*.5,h*.42,220);r.addColorStop(0,'#fff');r.addColorStop(1,'#000');g.fillStyle=r;g.beginPath();g.ellipse(w*.5,h*.42,150,200,0,0,7);g.fill();
+  g.fillStyle='#777';g.beginPath();g.ellipse(w*.5,h*1.02,260,220,0,0,7);g.fill();g.fillStyle='#111';[[.42,.38],[.58,.38]].forEach(([x,y])=>{g.beginPath();g.ellipse(w*x,h*y,22,12,0,0,7);g.fill();});});
+const depth=C(1200,800,(g,w,h)=>{const s=g.createLinearGradient(0,0,0,h);s.addColorStop(0,'#000');s.addColorStop(.55,'#333');s.addColorStop(1,'#fff');g.fillStyle=s;g.fillRect(0,0,w,h);g.fillStyle='#aaa';g.beginPath();g.moveTo(0,h*.75);[[.15,.45],[.3,.62],[.48,.3],[.66,.6],[.82,.48],[1,.7]].forEach(([x,y])=>g.lineTo(w*x,h*y));g.lineTo(w,h);g.lineTo(0,h);g.fill();});
+const fit=(c,src,line)=>{const r=c.getBoundingClientRect();c.width=r.width;c.height=r.height;const g=c.getContext('2d'),s=Math.max(r.width/src.width,r.height/src.height);g.drawImage(src,(r.width-src.width*s)/2,(r.height-src.height*s)/2,src.width*s,src.height*s);
+  if(line){const d=g.getImageData(0,0,c.width,c.height),o=g.createImageData(c.width,c.height);for(let y=1;y<c.height;y++)for(let x=1;x<c.width;x++){const i=(y*c.width+x)*4,e=Math.abs(d.data[i]-d.data[i-4])+Math.abs(d.data[i]-d.data[i-c.width*4]);const v=e>14?40:236;o.data[i]=o.data[i+1]=v;o.data[i+2]=v-6;o.data[i+3]=255;}g.putImageData(o,0,0);}};
+// 1
+const cols=['#e8d9c4','#c96f4a','#7a8f5a','#d6b26a','#3e2f28'],exp=document.getElementById('exp');
+const parts=cols.map((c,i)=>{const el=document.createElement('div');el.className='ex-part';el.style.background=c;el.style.top=(i*22)+'px';exp.appendChild(el);const lb=document.createElement('div');lb.className='ex-label';lb.textContent=['Bowl','Noodles','Greens','Egg','Chili oil'][i];lb.style.cssText+=`;left:280px;top:${i*22+12}px`;exp.appendChild(lb);return{el,dx:(i-2)*24,dy:(i-2)*70,rot:(i-2)*3,label:lb};});
+fx.explodedView(document.getElementById('ex'),parts);
+// 2
+const ba=document.getElementById('ba');fit(ba.querySelector('.ba-before'),land,true);fit(ba.querySelector('.ba-after'),land,false);fx.beforeAfter(ba);
+// 3
+const liq=document.getElementById('liq');liq.src=land.toDataURL('image/jpeg',.9);fx.liquidDistortion(liq);
+// 4
+const ven=document.getElementById('ven');fx.venomButton(ven,ven.querySelector('button'),{color:'#111'});
+// 5
+const sp=document.getElementById('sp'),tiles=[];for(let i=0;i<14;i++){const c=C(150,110,(g,w,h)=>{g.fillStyle=`hsl(${i*26},45%,${45+i%3*10}%)`;g.fillRect(0,0,w,h);});sp.appendChild(c);tiles.push(c);}fx.spiralGallery(sp,tiles,{track:sp});
+// 6
+fx.particlePortrait(document.getElementById('pp'),face);
+// 7
+const st=document.createElement('style');st.textContent=fx.ACCORDION_CSS;document.head.appendChild(st);const acc=document.getElementById('acc');acc.className='acc';
+for(let i=0;i<5;i++){const it=document.createElement('div');it.className='acc-item';const im=new Image();im.alt='';im.src=C(400,600,(g,w,h)=>{g.fillStyle=`hsl(${200+i*12},35%,${30+i*8}%)`;g.fillRect(0,0,w,h);g.fillStyle='#fff';g.beginPath();g.moveTo(0,h*.7);g.lineTo(w*.5,h*(.3+i*.05));g.lineTo(w,h*.7);g.lineTo(w,h);g.lineTo(0,h);g.fill();}).toDataURL();it.appendChild(im);acc.appendChild(it);}
+fx.imageAccordion(acc);
+// 8: an animated source canvas stands in for a <video>
+const src=C(320,180,()=>{});const sg=src.getContext('2d');(function draw(t){sg.fillStyle='#000';sg.fillRect(0,0,320,180);sg.fillStyle='#fff';const x=(t/12)%420-50;sg.beginPath();sg.ellipse(x,100,46,22,0,0,7);sg.fill();sg.fillRect(x-30,110,8,40+Math.sin(t/90)*12);sg.fillRect(x+24,110,8,40-Math.sin(t/90)*12);requestAnimationFrame(draw);})(0);
+fx.asciiAnimation(document.getElementById('asc'),src,{cols:120});
+// 9
+fx.depthParallax(document.getElementById('dp'),land,depth);
+// 10
+fx.ditherExplosion(document.getElementById('dx'),land);
+window.__ready=true;
+</script></body></html>
