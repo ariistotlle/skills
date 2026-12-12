@@ -1,6 +1,6 @@
 # skills
 
-Adam's Claude skills, stored in full. Private.
+Aristotle's Claude skills, stored in full.
 
 - `idesign/`: the complete idesign skill: the 3D pack, taste-skill, Emil Kowalski's skills, impeccable,
   unslop, ponytail, three references, and ten named web effects. Every guide, script and image is
