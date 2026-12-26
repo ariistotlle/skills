@@ -1,13 +1,13 @@
 ---
 name: "idesign"
-description: "All design work in one skill: graphic design (posters, packaging, brand identity, social posts), websites, landing pages, app UI, redesigns, anti-AI-slop polish, motion and animation, named web effects (exploded view, venom button, dither, ASCII...), 3D scenes, realistic 3D and game graphics upgrades, product reels, textures."
+description: "All design work in one skill: graphic design (posters, packaging, brand identity, social posts), logos, art direction, image-generation prompts, websites, landing pages, app UI, redesigns, anti-AI-slop polish, motion and animation, named web effects (exploded view, venom button, dither, ASCII...), 3D scenes, realistic 3D and game graphics upgrades, product reels, textures."
 ---
 
 # idesign
 
 One skill for design: graphic design (posters, packaging, brand identity, social posts, decks), web
 pages and app UI, taste and polish, motion, named web effects, and 3D.
-It brings together nine skill sets. Each one lives in its own folder with its own guide, which you
+It brings together ten skill sets. Each one lives in its own folder with its own guide, which you
 read in full before using that part.
 
 **The standard.** Work as a world-class graphic designer would: obsessive about detail, with refined
@@ -29,8 +29,9 @@ AI-slopped. This holds for every piece, on screen or in print.
 
 | The user wants | Read first | Then |
 | --- | --- | --- |
-| A poster, flyer, sticker, packaging, logo or brand identity, social post or carousel, deck, or other graphic piece | "Ask before designing" and "Core design principles" in this file (there is no separate guide) | Render it at full size and check it against the principles |
-| A new website or landing page for a business (company, shop, cafe, SaaS, studio, game) | `taste/GUIDE.md` | `effects/` for one named moment, `unslop/` to finish |
+| A logo or brand mark, the art direction of a website, or a prompt for an image generator | `art-direction/GUIDE.md` (one framework, standards per deliverable, jury critique) | `taste/` or `impeccable/` to build a site |
+| A poster, flyer, sticker, packaging, wider brand identity, social post or carousel, deck, or other graphic piece | "Ask before designing" and "Core design principles" in this file, plus phases 1 and 3 of `art-direction/GUIDE.md` | Render it at full size and check it against the principles |
+| A new website or landing page for a business (company, shop, cafe, SaaS, studio, game) | `art-direction/GUIDE.md` to lock the framework, then `taste/GUIDE.md` | `effects/` for one named moment, `unslop/` to finish |
 | Any frontend designed, redesigned, critiqued or polished: a page, a dashboard, app UI, components, iOS or Android screens, a DESIGN.md | `impeccable/GUIDE.md` (its commands: shape, audit, critique, polish, bolder, quieter, typeset, colorize, layout...) | `emil/` for motion |
 | "It looks AI-made", "unslop this", purple gradients, glows, emoji labels, uneven spacing | `unslop/GUIDE.md` | `impeccable/` audit |
 | A named effect: exploded view, before/after hero, liquid distortion, venom button, spiral gallery, particle portrait, image accordion, ASCII animation, 3D parallax (depth map), dither explosion | `effects/GUIDE.md` (code in `effects/fx.js`, demo in `effects/demo.html`) | `emil/animation-performance` |
