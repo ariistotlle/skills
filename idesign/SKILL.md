@@ -1,6 +1,6 @@
 ---
 name: "idesign"
-description: "All design work in one skill: graphic design (posters, packaging, brand identity, social posts), websites, landing pages, app UI, redesigns, anti-AI-slop polish, motion and animation, named web effects (exploded view, venom button, dither, ASCII...), 3D scenes, product reels, textures."
+description: "All design work in one skill: graphic design (posters, packaging, brand identity, social posts), websites, landing pages, app UI, redesigns, anti-AI-slop polish, motion and animation, named web effects (exploded view, venom button, dither, ASCII...), 3D scenes, realistic 3D and game graphics upgrades, product reels, textures."
 ---
 
 # idesign
@@ -40,7 +40,7 @@ AI-slopped. This holds for every piece, on screen or in print.
 | Make a web app feel native on a phone | `emil/mobile-native/GUIDE.md` | |
 | Apple-style fluid, physical interface | `emil/apple-design/GUIDE.md` | |
 | React Native / Expo animation, or Swift | `emil/animate-expo/GUIDE.md`, `emil/write-swift/GUIDE.md` | |
-| A photoreal 3D scene, product shot, 3D website, product reel, exploded 3D teardown, scroll film, camera fly-through words, diorama, narrated film, alpha cutout | `3d/GUIDE.md` (the 3D playbook plus 13 workflows) | `3d/workflows/site-check` before shipping |
+| A photoreal 3D scene, product shot, 3D website, product reel, exploded 3D teardown, scroll film, camera fly-through words, diorama, narrated film, alpha cutout, or an existing 3D scene or game made more realistic | `3d/GUIDE.md` (the 3D playbook plus 14 workflows) | `3d/workflows/site-check` before shipping |
 | Light decorative 3D on a page: Zdog illustrations, Vanta.js backgrounds, Vanilla-Tilt cards | `references/lightweight-3d-effects.md` | |
 | PBR textures from Substance 3D Painter for three.js, Babylon or glTF | `references/substance-3d-texturing.md` | |
 | General modern web design patterns (micro-interactions, scrollytelling, glassmorphism, tokens) | `references/modern-web-design.md` | |
